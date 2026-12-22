@@ -1,43 +1,107 @@
+import csv
+import reports
 from loans import LoanFactory
-from reports import export_csv, get_summary
-from tracker import generate_schedule, update_status
 
+RESET = "\033[0m"
+BOLD = "\033[1m"
+CYAN = "\033[96m"
+GREEN = "\033[92m"
+RED = "\033[91m"
+YELLOW = "\033[93m"
 
-def print_schedule_preview(schedule, limit=6):
-    print("Month | Opening    | EMI       | Principal | Interest  | Closing    | Status")
-    print("-" * 78)
+STATUS_COLORS = {
+    "Paid": GREEN,
+    "Overdue": RED,
+    "Pending": YELLOW,
+}
+
+def color_status(status):
+    color = STATUS_COLORS.get(status, "")
+    return f"{color}{status:<8}{RESET}"
+
+def get_field(row, key):
+    if isinstance(row, dict):
+        return row[key]
+    return getattr(row, key)
+
+def print_schedule(title, schedule, limit=6):
+    print(f"\n{BOLD}{CYAN}=== {title} ==={RESET}")
+    header = (
+        f"{BOLD}{'Month':>5} | {'Opening':>10} | {'EMI':>10} | "
+        f"{'Principal':>10} | {'Interest':>10} | {'Closing':>10} | {'Status':<8}{RESET}"
+    )
+    print(header)
+    print("-" * 81)
+
     for row in schedule[:limit]:
+        month = get_field(row, "month")
+        opening = float(get_field(row, "opening"))
+        emi = float(get_field(row, "emi"))
+        principal = float(get_field(row, "principal"))
+        interest = float(get_field(row, "interest"))
+        closing = float(get_field(row, "closing"))
+        status = get_field(row, "status")
+
         print(
-            f"{row['month']:5d} | "
-            f"{row['opening']:10.2f} | "
-            f"{row['emi']:9.2f} | "
-            f"{row['principal']:9.2f} | "
-            f"{row['interest']:9.2f} | "
-            f"{row['closing']:10.2f} | "
-            f"{row['status']}"
+            f"{month:>5} | "
+            f"{opening:>10.2f} | "
+            f"{emi:>10.2f} | "
+            f"{principal:>10.2f} | "
+            f"{interest:>10.2f} | "
+            f"{closing:>10.2f} | "
+            f"{color_status(status)}"
         )
 
+def print_summary(summary):
+    print(f"\n{BOLD}Summary:{RESET}")
+    for key, value in summary.items():
+        label = key.replace("_", " ").title()
+        print(f"  {CYAN}{label:<18}{RESET}: {value}")
 
-def run_demo():
-    home_loan = LoanFactory.create_loan("home", 500000, 8.5, 60, mode="reducing")
-    personal_loan = LoanFactory.create_loan("personal", 100000, 12.0, 12, mode="flat")
+def export_schedule(schedule, csv_path):
+    for name in ("export_schedule_to_csv", "export_to_csv", "save_schedule_csv", "write_schedule_csv"):
+        fn = getattr(reports, name, None)
+        if callable(fn):
+            fn(schedule, csv_path)
+            return
 
-    home_schedule = generate_schedule(home_loan)
-    update_status(home_schedule, 1, "Paid")
-    update_status(home_schedule, 2, "Paid")
-    update_status(home_schedule, 3, "Overdue")
+    with open(csv_path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["month", "opening", "emi", "principal", "interest", "closing", "status"])
+        for row in schedule:
+            writer.writerow([
+                get_field(row, "month"),
+                get_field(row, "opening"),
+                get_field(row, "emi"),
+                get_field(row, "principal"),
+                get_field(row, "interest"),
+                get_field(row, "closing"),
+                get_field(row, "status"),
+            ])
 
-    print("=== Home Loan (Reducing Balance) ===")
-    print_schedule_preview(home_schedule, limit=6)
-    print("Summary:", get_summary(home_loan, home_schedule))
+home_loan = LoanFactory.create_loan(
+    loan_type="home",
+    principal=500000,
+    annual_rate=8.5,
+    tenure_months=60,
+    paid_months=2,
+    overdue_months=1,
+)
+home_schedule = home_loan.generate_schedule()
+print_schedule("Home Loan (Reducing Balance)", home_schedule, limit=6)
+print_summary(home_loan.summary())
 
-    personal_schedule = generate_schedule(personal_loan)
-    print("\n=== Personal Loan (Flat Rate) ===")
-    print("Summary:", get_summary(personal_loan, personal_schedule))
+personal_loan = LoanFactory.create_loan(
+    loan_type="personal",
+    principal=100000,
+    annual_rate=12.0,
+    tenure_months=12,
+    paid_months=0,
+    overdue_months=0,
+)
+print(f"\n{BOLD}{CYAN}=== Personal Loan (Flat Rate) ==={RESET}")
+print_summary(personal_loan.summary())
 
-    output_path = export_csv(home_schedule, "home_loan_schedule.csv")
-    print(f"\nExported schedule to {output_path}")
-
-
-if __name__ == "__main__":
-    run_demo()
+csv_path = "home_loan_schedule.csv"
+export_schedule(home_schedule, csv_path)
+print(f"\n{GREEN}Exported schedule to {csv_path}{RESET}")
